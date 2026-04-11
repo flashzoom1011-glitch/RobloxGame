@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TRACK_WIDTH, buildTrackLengths, getTrackPoints, sampleTrack, wrapDistance, type TrackSample, type Vec2 } from './track';
 
 type RacerGameProps = {
   onExit: () => void;
@@ -20,17 +21,6 @@ type EngineCar = {
   heading: number;
 };
 
-type Vec2 = {
-  x: number;
-  y: number;
-};
-
-type TrackSample = {
-  point: Vec2;
-  tangent: Vec2;
-};
-
-const TRACK_WIDTH = 86;
 const NPC_FOLLOW_GAP = 190;
 const PLAYER_MAX_SPEED = 580;
 const PLAYER_REVERSE_SPEED = -160;
@@ -39,100 +29,6 @@ const CAMERA_ZOOM = 0.9;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-const CONTROL_POINTS: Vec2[] = [
-  { x: -610, y: -515 },
-  { x: -360, y: -545 },
-  { x: -165, y: -445 },
-  { x: -90, y: -340 },
-  { x: 45, y: -320 },
-  { x: 55, y: -245 },
-  { x: 28, y: -168 },
-  { x: 108, y: -120 },
-  { x: 230, y: -155 },
-  { x: 318, y: -98 },
-  { x: 312, y: -16 },
-  { x: 402, y: 12 },
-  { x: 380, y: 80 },
-  { x: 282, y: 175 },
-  { x: 510, y: 220 },
-  { x: 548, y: 510 },
-  { x: 372, y: 510 },
-  { x: 392, y: 392 },
-  { x: 286, y: 384 },
-  { x: 224, y: 270 },
-  { x: 124, y: 330 },
-  { x: 20, y: 292 },
-  { x: -136, y: 380 },
-  { x: -136, y: 122 },
-  { x: -212, y: -35 },
-  { x: -360, y: -70 },
-  { x: -474, y: 152 },
-  { x: -612, y: 412 },
-  { x: -768, y: 160 },
-  { x: -604, y: 8 },
-  { x: -680, y: -220 },
-  { x: -530, y: -282 },
-  { x: -610, y: -430 }
-];
-
-const catmullRom = (p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 => {
-  const t2 = t * t;
-  const t3 = t2 * t;
-
-  return {
-    x:
-      0.5 *
-      ((2 * p1.x) +
-        (-p0.x + p2.x) * t +
-        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-    y:
-      0.5 *
-      ((2 * p1.y) +
-        (-p0.y + p2.y) * t +
-        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
-        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
-  };
-};
-
-const smoothClosedTrack = (points: Vec2[], segmentsPerEdge = 10): Vec2[] => {
-  const result: Vec2[] = [];
-  for (let i = 0; i < points.length; i += 1) {
-    const p0 = points[(i - 1 + points.length) % points.length];
-    const p1 = points[i];
-    const p2 = points[(i + 1) % points.length];
-    const p3 = points[(i + 2) % points.length];
-
-    for (let step = 0; step < segmentsPerEdge; step += 1) {
-      const t = step / segmentsPerEdge;
-      result.push(catmullRom(p0, p1, p2, p3, t));
-    }
-  }
-  return result;
-};
-
-const buildTrackLengths = (points: Vec2[]) => {
-  const lengths: number[] = [0];
-  for (let i = 1; i < points.length; i += 1) {
-    const prev = points[i - 1];
-    const next = points[i];
-    lengths.push(lengths[i - 1] + Math.hypot(next.x - prev.x, next.y - prev.y));
-  }
-
-  const final = points[points.length - 1];
-  const first = points[0];
-  const loopSegment = Math.hypot(first.x - final.x, first.y - final.y);
-  return {
-    lengths,
-    total: lengths[lengths.length - 1] + loopSegment
-  };
-};
-
-const wrapDistance = (distance: number, total: number) => {
-  if (distance < 0) return ((distance % total) + total) % total;
-  return distance % total;
-};
 
 export default function RacerGame({ onExit }: RacerGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -155,48 +51,11 @@ export default function RacerGame({ onExit }: RacerGameProps) {
   const boostEnergyRef = useRef(100);
   const [hud, setHud] = useState({ playerSpeed: 0, npcSpeed: 0, gap: NPC_FOLLOW_GAP, drift: 0 });
 
-  const trackPoints = useMemo(() => smoothClosedTrack(CONTROL_POINTS), []);
+  const trackPoints = useMemo(() => getTrackPoints(), []);
   const trackMeta = useMemo(() => buildTrackLengths(trackPoints), [trackPoints]);
 
-  const sampleTrack = (distanceRaw: number): TrackSample => {
-    const distance = wrapDistance(distanceRaw, trackMeta.total);
-    const { lengths } = trackMeta;
-
-    for (let i = 1; i < lengths.length; i += 1) {
-      if (distance <= lengths[i]) {
-        const start = trackPoints[i - 1];
-        const end = trackPoints[i];
-        const segmentLength = lengths[i] - lengths[i - 1] || 1;
-        const t = (distance - lengths[i - 1]) / segmentLength;
-
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-        const tangentLength = Math.hypot(dx, dy) || 1;
-
-        return {
-          point: { x: start.x + dx * t, y: start.y + dy * t },
-          tangent: { x: dx / tangentLength, y: dy / tangentLength }
-        };
-      }
-    }
-
-    const start = trackPoints[trackPoints.length - 1];
-    const end = trackPoints[0];
-    const prevDistance = lengths[lengths.length - 1];
-    const loopDistance = trackMeta.total - prevDistance || 1;
-    const t = (distance - prevDistance) / loopDistance;
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const tangentLength = Math.hypot(dx, dy) || 1;
-
-    return {
-      point: { x: start.x + dx * t, y: start.y + dy * t },
-      tangent: { x: dx / tangentLength, y: dy / tangentLength }
-    };
-  };
-
   const toWorldPosition = (car: EngineCar): TrackSample => {
-    const sample = sampleTrack(car.distance);
+    const sample = sampleTrack(trackPoints, trackMeta.lengths, trackMeta.total, car.distance);
     const normal = { x: -sample.tangent.y, y: sample.tangent.x };
 
     return {
@@ -455,7 +314,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [constantSpeedMode, trackMeta.total, trackPoints]);
+  }, [constantSpeedMode, trackMeta.total, trackMeta.lengths, trackPoints]);
 
   return (
     <section className="game-shell" aria-label="Racer gameplay view">

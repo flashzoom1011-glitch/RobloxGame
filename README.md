@@ -69,3 +69,6 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
 - The NPC follow logic intentionally trails behind; overtaking logic is scaffolded in code and commented out for troubleshooting.
 - Racer view now uses a 3D-leaning camera transform and wider road ratio for clearer cornering/tire movement visibility.
 - Click **Back to Menu** to return to the main interface.
+
+- Track and racer functionality are now split: track generation/sampling lives in `src/frontend/src/game/track.ts` and racer behavior stays in `RacerGame.tsx`.
+- Track world scale is increased by 20x for larger circuit traversal while preserving racecar behavior tuning.
