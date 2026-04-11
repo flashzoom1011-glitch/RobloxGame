@@ -30,6 +30,14 @@ npm run dev
 
 Then open `http://localhost:5173`.
 
+### Swagger
+
+Once the backend is running, open:
+
+- `http://localhost:5029/swagger`
+
+This project uses Swashbuckle for OpenAPI/Swagger UI in development.
+
 ## Implemented in this first step
 
 - Initial API endpoint: `GET /api/menu`
