@@ -2,7 +2,7 @@
 
 A starter full-stack project for building a simple Paradox-inspired game menu using:
 
-- **Backend:** ASP.NET Core minimal API (.NET 8)
+- **Backend:** ASP.NET Core minimal API (.NET 10)
 - **Frontend:** React + TypeScript + Vite
 
 ## Project structure
@@ -53,3 +53,9 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
 - Swagger is served by the backend on **http://localhost:5029/swagger** (not port 5173).
 - Do not open `index.html` directly in a browser for the React app. Start Vite with `npm run dev` and open **http://localhost:5173**.
 - `http://localhost:5173/swagger` will fail because Swagger belongs to the backend, not the frontend dev server.
+
+
+### Target framework
+
+- Backend currently targets **.NET 10** (`net10.0`).
+- If your machine only has .NET 8 runtime installed, running this project will fail even if restore succeeds.
