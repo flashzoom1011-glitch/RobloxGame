@@ -1,0 +1,151 @@
+:root {
+  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  color: #ecf0ff;
+  background: radial-gradient(circle at top, #1f2348 0%, #0f1120 45%, #090b13 100%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+.menu-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 4rem 1.25rem;
+}
+
+.badge {
+  display: inline-block;
+  margin: 0 0 0.85rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: #3f4cdd66;
+  font-size: 0.8rem;
+  letter-spacing: 0.03em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 7vw, 3.6rem);
+}
+
+.subtitle {
+  margin-top: 0.75rem;
+  color: #c2c8ea;
+  max-width: 55ch;
+}
+
+.card-grid {
+  margin-top: 2rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.menu-card {
+  border: 1px solid #5b6ef033;
+  border-radius: 14px;
+  padding: 1rem;
+  background: linear-gradient(170deg, #1f274fcc 0%, #171b34d9 100%);
+}
+
+.menu-card h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+.menu-card p {
+  color: #c6cdee;
+  margin: 0 0 1rem;
+  line-height: 1.4;
+}
+
+.menu-card button {
+  border: none;
+  background: #6e7fff;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.menu-card button:hover {
+  background: #8492ff;
+}
+
+.game-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+.game-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.game-topbar h2 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.game-topbar p {
+  margin: 0.35rem 0 0;
+  color: #c7cff5;
+}
+
+.game-topbar button {
+  border: none;
+  padding: 0.65rem 0.95rem;
+  border-radius: 10px;
+  background: #5e6bfd;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-topbar button:hover {
+  background: #7380ff;
+}
+
+.game-canvas {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #5164f733;
+  box-shadow: 0 15px 40px #05081199;
+  background: #0a1224;
+}
+
+.hud-panel {
+  margin-top: 0.9rem;
+  display: flex;
+  gap: 1rem;
+}
+
+.hud-panel p {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: #11183acd;
+  border: 1px solid #4f61e94d;
+  min-width: 140px;
+}
+
+.hud-panel span {
+  display: block;
+  color: #b7c1ef;
+  font-size: 0.8rem;
+}
+
+.hud-panel strong {
+  font-size: 1rem;
+}

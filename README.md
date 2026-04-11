@@ -1,0 +1,68 @@
+# Paradox Web Prototype
+
+A starter full-stack project for building a simple Paradox-inspired game menu using:
+
+- **Backend:** ASP.NET Core minimal API (.NET 10)
+- **Frontend:** React + TypeScript + Vite
+
+## Project structure
+
+- `src/backend` - ASP.NET Core API that returns menu metadata.
+- `src/frontend` - React client that renders the menu UI and fetches data from backend.
+
+## Run locally
+
+### 1) Backend
+
+```bash
+cd src/backend
+dotnet restore
+dotnet run --urls http://localhost:5029
+```
+
+### 2) Frontend
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+Then open `http://localhost:5173`.
+
+### Swagger
+
+Once the backend is running, open:
+
+- `http://localhost:5029/swagger`
+
+This project uses Swashbuckle for OpenAPI/Swagger UI in development.
+
+## Implemented in this first step
+
+- Initial API endpoint: `GET /api/menu`
+- Initial React menu interface with cards:
+  - Enter World
+  - Loadout
+  - Ranked Preview
+- Local fallback UI if backend is offline
+
+
+## Common issues
+
+- Swagger is served by the backend on **http://localhost:5029/swagger** (not port 5173).
+- Do not open `index.html` directly in a browser for the React app. Start Vite with `npm run dev` and open **http://localhost:5173**.
+- `http://localhost:5173/swagger` will fail because Swagger belongs to the backend, not the frontend dev server.
+
+
+### Target framework
+
+- Backend currently targets **.NET 10** (`net10.0`).
+- If your machine only has .NET 8 runtime installed, running this project will fail even if restore succeeds.
+
+
+## Gameplay prototype
+
+- Click **Play** on the menu to launch a browser-based kart mini-game.
+- Controls: **WASD** or **Arrow keys** to drive, **Space** to drift and charge boost.
+- Click **Back to Menu** to return to the main interface.
