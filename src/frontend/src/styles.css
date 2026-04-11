@@ -103,6 +103,13 @@ h1 {
   color: #c7cff5;
 }
 
+
+
+.game-controls {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
 .game-topbar button {
   border: none;
   padding: 0.65rem 0.95rem;

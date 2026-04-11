@@ -64,5 +64,6 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
 ## Gameplay prototype
 
 - Click **Play** on the menu to launch a browser-based kart mini-game.
-- Controls: **WASD** or **Arrow keys** to drive, **Space** to drift and charge boost.
+- Controls: **WASD** or **Arrow keys** to accelerate/brake/steer your F1-style car.
+- Use **Simulate Constant Speed** to make both cars loop the track at stable speeds for AI corner-follow testing.
 - Click **Back to Menu** to return to the main interface.

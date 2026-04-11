@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type RacerGameProps = {
   onExit: () => void;
@@ -9,144 +9,284 @@ type InputState = {
   brake: boolean;
   left: boolean;
   right: boolean;
-  drift: boolean;
 };
 
-type KartState = {
+type EngineCar = {
+  distance: number;
+  lateralOffset: number;
+  speed: number;
+  heading: number;
+};
+
+type Vec2 = {
   x: number;
   y: number;
-  heading: number;
-  speed: number;
-  driftCharge: number;
 };
 
-const TRACK_CENTER_X = 0;
-const TRACK_CENTER_Y = 0;
-const TRACK_HALF_W = 520;
-const TRACK_HALF_H = 320;
-const TRACK_CORNER_RADIUS = 180;
-const TRACK_LANE_WIDTH = 150;
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-const roundedRectSignedDistance = (x: number, y: number) => {
-  const localX = Math.abs(x - TRACK_CENTER_X) - (TRACK_HALF_W - TRACK_CORNER_RADIUS);
-  const localY = Math.abs(y - TRACK_CENTER_Y) - (TRACK_HALF_H - TRACK_CORNER_RADIUS);
-
-  const qx = Math.max(localX, 0);
-  const qy = Math.max(localY, 0);
-  const outsideDistance = Math.hypot(qx, qy) - TRACK_CORNER_RADIUS;
-  const insideDistance = Math.min(Math.max(localX, localY), 0) - TRACK_CORNER_RADIUS;
-
-  return outsideDistance + insideDistance;
+type TrackSample = {
+  point: Vec2;
+  tangent: Vec2;
 };
 
-const isOnRoad = (x: number, y: number) => {
-  const distance = Math.abs(roundedRectSignedDistance(x, y));
-  return distance < TRACK_LANE_WIDTH * 0.5;
+const TRACK_WIDTH = 56;
+const NPC_FOLLOW_GAP = 170;
+const PLAYER_MAX_SPEED = 520;
+const PLAYER_REVERSE_SPEED = -150;
+const NPC_MAX_SPEED = 500;
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+
+const TRACK_POINTS: Vec2[] = [
+  { x: -610, y: -515 },
+  { x: -360, y: -545 },
+  { x: -165, y: -445 },
+  { x: -90, y: -340 },
+  { x: 45, y: -320 },
+  { x: 55, y: -245 },
+  { x: 28, y: -168 },
+  { x: 48, y: -120 },
+  { x: 108, y: -120 },
+  { x: 152, y: -165 },
+  { x: 230, y: -155 },
+  { x: 318, y: -98 },
+  { x: 312, y: -16 },
+  { x: 402, y: 12 },
+  { x: 380, y: 80 },
+  { x: 300, y: 104 },
+  { x: 282, y: 175 },
+  { x: 510, y: 220 },
+  { x: 548, y: 510 },
+  { x: 372, y: 510 },
+  { x: 418, y: 478 },
+  { x: 418, y: 432 },
+  { x: 392, y: 392 },
+  { x: 344, y: 404 },
+  { x: 286, y: 384 },
+  { x: 300, y: 302 },
+  { x: 224, y: 270 },
+  { x: 160, y: 282 },
+  { x: 124, y: 330 },
+  { x: 184, y: 362 },
+  { x: 104, y: 418 },
+  { x: 84, y: 336 },
+  { x: 20, y: 292 },
+  { x: -66, y: 306 },
+  { x: -136, y: 380 },
+  { x: -136, y: 122 },
+  { x: -112, y: -72 },
+  { x: -166, y: -82 },
+  { x: -212, y: -35 },
+  { x: -238, y: -94 },
+  { x: -298, y: -94 },
+  { x: -360, y: -70 },
+  { x: -408, y: 8 },
+  { x: -474, y: 152 },
+  { x: -542, y: 290 },
+  { x: -612, y: 412 },
+  { x: -666, y: 426 },
+  { x: -688, y: 316 },
+  { x: -756, y: 236 },
+  { x: -768, y: 160 },
+  { x: -714, y: 118 },
+  { x: -622, y: 96 },
+  { x: -604, y: 8 },
+  { x: -624, y: -86 },
+  { x: -674, y: -140 },
+  { x: -680, y: -220 },
+  { x: -640, y: -330 },
+  { x: -530, y: -282 },
+  { x: -476, y: -338 },
+  { x: -540, y: -398 },
+  { x: -610, y: -430 }
+];
+
+const buildTrackLengths = (points: Vec2[]) => {
+  const lengths: number[] = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1];
+    const next = points[i];
+    lengths.push(lengths[i - 1] + Math.hypot(next.x - prev.x, next.y - prev.y));
+  }
+
+  const final = points[points.length - 1];
+  const first = points[0];
+  const loopSegment = Math.hypot(first.x - final.x, first.y - final.y);
+  return {
+    lengths,
+    total: lengths[lengths.length - 1] + loopSegment,
+    loopSegment
+  };
+};
+
+const wrapDistance = (distance: number, total: number) => {
+  if (distance < 0) return ((distance % total) + total) % total;
+  return distance % total;
 };
 
 export default function RacerGame({ onExit }: RacerGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animationRef = useRef<number>();
-  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false, drift: false });
-  const kartRef = useRef<KartState>({ x: 0, y: 220, heading: -Math.PI / 2, speed: 0, driftCharge: 0 });
-  const [hud, setHud] = useState({ speed: 0, boost: 0 });
+  const rafRef = useRef<number>();
+
+  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false });
+  const playerRef = useRef<EngineCar>({ distance: 0, lateralOffset: 0, speed: 0, heading: 0 });
+  const npcRef = useRef<EngineCar>({ distance: -NPC_FOLLOW_GAP, lateralOffset: 0, speed: 0, heading: 0 });
+
+  const [constantSpeedMode, setConstantSpeedMode] = useState(false);
+  const [hud, setHud] = useState({ playerSpeed: 0, npcSpeed: 0, gap: NPC_FOLLOW_GAP });
+
+  const trackMeta = useMemo(() => buildTrackLengths(TRACK_POINTS), []);
+
+  const sampleTrack = (distanceRaw: number): TrackSample => {
+    const distance = wrapDistance(distanceRaw, trackMeta.total);
+    const { lengths } = trackMeta;
+
+    for (let i = 1; i < lengths.length; i += 1) {
+      if (distance <= lengths[i]) {
+        const start = TRACK_POINTS[i - 1];
+        const end = TRACK_POINTS[i];
+        const segmentLength = lengths[i] - lengths[i - 1] || 1;
+        const t = (distance - lengths[i - 1]) / segmentLength;
+
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const tangentLength = Math.hypot(dx, dy) || 1;
+
+        return {
+          point: { x: start.x + dx * t, y: start.y + dy * t },
+          tangent: { x: dx / tangentLength, y: dy / tangentLength }
+        };
+      }
+    }
+
+    const start = TRACK_POINTS[TRACK_POINTS.length - 1];
+    const end = TRACK_POINTS[0];
+    const prevDistance = lengths[lengths.length - 1];
+    const loopDistance = trackMeta.total - prevDistance || 1;
+    const t = (distance - prevDistance) / loopDistance;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const tangentLength = Math.hypot(dx, dy) || 1;
+
+    return {
+      point: { x: start.x + dx * t, y: start.y + dy * t },
+      tangent: { x: dx / tangentLength, y: dy / tangentLength }
+    };
+  };
+
+  const toWorldPosition = (car: EngineCar): TrackSample => {
+    const sample = sampleTrack(car.distance);
+    const normal = { x: -sample.tangent.y, y: sample.tangent.x };
+
+    return {
+      point: {
+        x: sample.point.x + normal.x * car.lateralOffset,
+        y: sample.point.y + normal.y * car.lateralOffset
+      },
+      tangent: sample.tangent
+    };
+  };
 
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowUp' || event.key === 'w') inputRef.current.accelerate = true;
-      if (event.key === 'ArrowDown' || event.key === 's') inputRef.current.brake = true;
-      if (event.key === 'ArrowLeft' || event.key === 'a') inputRef.current.left = true;
-      if (event.key === 'ArrowRight' || event.key === 'd') inputRef.current.right = true;
-      if (event.key === ' ') inputRef.current.drift = true;
+    const onDown = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (key === 'arrowup' || key === 'w') inputRef.current.accelerate = true;
+      if (key === 'arrowdown' || key === 's') inputRef.current.brake = true;
+      if (key === 'arrowleft' || key === 'a') inputRef.current.left = true;
+      if (key === 'arrowright' || key === 'd') inputRef.current.right = true;
     };
 
-    const keyup = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowUp' || event.key === 'w') inputRef.current.accelerate = false;
-      if (event.key === 'ArrowDown' || event.key === 's') inputRef.current.brake = false;
-      if (event.key === 'ArrowLeft' || event.key === 'a') inputRef.current.left = false;
-      if (event.key === 'ArrowRight' || event.key === 'd') inputRef.current.right = false;
-      if (event.key === ' ') inputRef.current.drift = false;
+    const onUp = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (key === 'arrowup' || key === 'w') inputRef.current.accelerate = false;
+      if (key === 'arrowdown' || key === 's') inputRef.current.brake = false;
+      if (key === 'arrowleft' || key === 'a') inputRef.current.left = false;
+      if (key === 'arrowright' || key === 'd') inputRef.current.right = false;
     };
 
-    window.addEventListener('keydown', keydown);
-    window.addEventListener('keyup', keyup);
-
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
     return () => {
-      window.removeEventListener('keydown', keydown);
-      window.removeEventListener('keyup', keyup);
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
     };
   }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const context = canvas.getContext('2d');
-    if (!context) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     let previous = performance.now();
 
-    const renderTrack = (ctx: CanvasRenderingContext2D, camX: number, camY: number) => {
-      ctx.fillStyle = '#0a1224';
+    const renderTrack = (camera: Vec2) => {
+      ctx.fillStyle = '#080a10';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      ctx.translate(canvas.width / 2 - camX, canvas.height / 2 - camY);
+      ctx.translate(canvas.width / 2 - camera.x, canvas.height / 2 - camera.y);
 
-      const drawRoundedRect = (fill: string, inflate: number) => {
-        const width = TRACK_HALF_W * 2 + inflate * 2;
-        const height = TRACK_HALF_H * 2 + inflate * 2;
-        const radius = TRACK_CORNER_RADIUS + inflate;
-
-        ctx.beginPath();
-        ctx.roundRect(-width / 2, -height / 2, width, height, radius);
-        ctx.fillStyle = fill;
-        ctx.fill();
-      };
-
-      drawRoundedRect('#2b7d45', 340);
-      drawRoundedRect('#191d28', TRACK_LANE_WIDTH * 0.5);
-      drawRoundedRect('#303747', -TRACK_LANE_WIDTH * 0.5);
-
-      ctx.strokeStyle = '#d6e0ff';
-      ctx.lineWidth = 6;
-      ctx.setLineDash([22, 18]);
+      ctx.strokeStyle = '#20242f';
+      ctx.lineWidth = TRACK_WIDTH + 12;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect(
-        -TRACK_HALF_W + TRACK_LANE_WIDTH * 0.5,
-        -TRACK_HALF_H + TRACK_LANE_WIDTH * 0.5,
-        TRACK_HALF_W * 2 - TRACK_LANE_WIDTH,
-        TRACK_HALF_H * 2 - TRACK_LANE_WIDTH,
-        TRACK_CORNER_RADIUS - TRACK_LANE_WIDTH * 0.5
-      );
+      TRACK_POINTS.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.closePath();
       ctx.stroke();
-      ctx.setLineDash([]);
 
-      ctx.fillStyle = '#7fd7ff';
-      ctx.fillRect(-16, TRACK_HALF_H - TRACK_LANE_WIDTH * 0.5 - 120, 32, 120);
+      ctx.strokeStyle = '#101521';
+      ctx.lineWidth = TRACK_WIDTH;
+      ctx.beginPath();
+      TRACK_POINTS.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#6e7489';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      TRACK_POINTS.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
 
       ctx.restore();
     };
 
-    const renderKart = (ctx: CanvasRenderingContext2D, kart: KartState, camX: number, camY: number) => {
-      const screenX = canvas.width / 2 + (kart.x - camX);
-      const screenY = canvas.height / 2 + (kart.y - camY);
+    const drawF1Car = (position: Vec2, heading: number, color: string, camera: Vec2) => {
+      const sx = canvas.width / 2 + (position.x - camera.x);
+      const sy = canvas.height / 2 + (position.y - camera.y);
 
       ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(kart.heading);
+      ctx.translate(sx, sy);
+      ctx.rotate(heading);
 
-      ctx.fillStyle = '#57c2ff';
-      ctx.fillRect(-18, -30, 36, 60);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-8, -25, 16, 18);
-      ctx.fillStyle = '#0f1736';
-      ctx.fillRect(-22, -28, 8, 16);
-      ctx.fillRect(14, -28, 8, 16);
-      ctx.fillRect(-22, 12, 8, 16);
-      ctx.fillRect(14, 12, 8, 16);
+      ctx.fillStyle = '#05070d';
+      ctx.fillRect(-16, -25, 32, 8);
+      ctx.fillRect(-16, 17, 32, 8);
+
+      ctx.fillStyle = color;
+      ctx.fillRect(-8, -32, 16, 64);
+      ctx.fillRect(-14, -8, 28, 16);
+      ctx.fillRect(-6, -48, 12, 18);
+
+      ctx.fillStyle = '#f4f6ff';
+      ctx.fillRect(-5, -20, 10, 14);
+
+      ctx.fillStyle = '#0f1422';
+      ctx.fillRect(-18, -32, 8, 14);
+      ctx.fillRect(10, -32, 8, 14);
+      ctx.fillRect(-18, 18, 8, 14);
+      ctx.fillRect(10, 18, 8, 14);
 
       ctx.restore();
     };
@@ -155,76 +295,110 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const dt = clamp((now - previous) / 1000, 0, 0.05);
       previous = now;
 
-      const kart = kartRef.current;
-      const controls = inputRef.current;
+      const player = playerRef.current;
+      const npc = npcRef.current;
+      const inputs = inputRef.current;
 
-      const acceleration = controls.accelerate ? 240 : 0;
-      const braking = controls.brake ? 220 : 0;
-      const drag = 1.45;
-
-      kart.speed += (acceleration - braking - kart.speed * drag) * dt;
-      kart.speed = clamp(kart.speed, -140, 420);
-
-      const turnStrength = controls.drift ? 1.8 : 1.15;
-      const steerInput = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
-      const turnRate = steerInput * turnStrength * clamp(Math.abs(kart.speed) / 180, 0.3, 1.8);
-      kart.heading += turnRate * dt;
-
-      if (controls.drift && Math.abs(steerInput) > 0.2 && Math.abs(kart.speed) > 120) {
-        kart.driftCharge = clamp(kart.driftCharge + dt * 28, 0, 100);
-      } else if (!controls.drift && kart.driftCharge > 22) {
-        kart.speed += 160 * (kart.driftCharge / 100);
-        kart.driftCharge = 0;
+      if (constantSpeedMode) {
+        player.speed += (320 - player.speed) * dt * 5;
+        npc.speed += (300 - npc.speed) * dt * 4;
       } else {
-        kart.driftCharge = Math.max(kart.driftCharge - dt * 20, 0);
+        const accel = inputs.accelerate ? 350 : 0;
+        const brake = inputs.brake ? 340 : 0;
+        const drag = 1.7;
+
+        player.speed += (accel - brake - player.speed * drag) * dt;
+        player.speed = clamp(player.speed, PLAYER_REVERSE_SPEED, PLAYER_MAX_SPEED);
       }
 
-      const traction = isOnRoad(kart.x, kart.y) ? 1 : 0.55;
-      const velocity = kart.speed * traction;
+      const steerTarget = ((inputs.right ? 1 : 0) - (inputs.left ? 1 : 0)) * (TRACK_WIDTH * 0.35);
+      const steerResponse = constantSpeedMode ? 3.8 : 6.3;
+      player.lateralOffset += (steerTarget - player.lateralOffset) * dt * steerResponse;
+      player.lateralOffset = clamp(player.lateralOffset, -TRACK_WIDTH * 0.36, TRACK_WIDTH * 0.36);
 
-      kart.x += Math.cos(kart.heading - Math.PI / 2) * velocity * dt;
-      kart.y += Math.sin(kart.heading - Math.PI / 2) * velocity * dt;
+      player.distance = wrapDistance(player.distance + player.speed * dt, trackMeta.total);
 
-      const camX = kart.x + Math.cos(kart.heading - Math.PI / 2) * 90;
-      const camY = kart.y + Math.sin(kart.heading - Math.PI / 2) * 90;
+      const desiredNpcDistance = wrapDistance(player.distance - NPC_FOLLOW_GAP, trackMeta.total);
+      let npcDelta = desiredNpcDistance - npc.distance;
+      if (npcDelta > trackMeta.total / 2) npcDelta -= trackMeta.total;
+      if (npcDelta < -trackMeta.total / 2) npcDelta += trackMeta.total;
 
-      renderTrack(context, camX, camY);
-      renderKart(context, kart, camX, camY);
+      const followSpeedTarget = clamp(Math.abs(npcDelta) * 3.5, 180, NPC_MAX_SPEED);
+      npc.speed += (followSpeedTarget - npc.speed) * dt * 1.7;
 
-      setHud({ speed: Math.round(Math.abs(kart.speed)), boost: Math.round(kart.driftCharge) });
+      // Overtake behavior intentionally disabled for troubleshooting NPC corner-following.
+      // const canAttemptOvertake = Math.abs(npcDelta) < 80 && npc.speed > player.speed + 35;
+      // if (canAttemptOvertake) {
+      //   npc.lateralOffset = clamp(player.lateralOffset + TRACK_WIDTH * 0.22, -TRACK_WIDTH * 0.34, TRACK_WIDTH * 0.34);
+      // } else {
+      //   npc.lateralOffset += (player.lateralOffset * 0.75 - npc.lateralOffset) * dt * 2.2;
+      // }
 
-      animationRef.current = requestAnimationFrame(tick);
+      npc.lateralOffset += (player.lateralOffset * 0.7 - npc.lateralOffset) * dt * 2.2;
+      npc.distance = wrapDistance(npc.distance + npc.speed * dt * Math.sign(npcDelta || 1), trackMeta.total);
+
+      const playerPose = toWorldPosition(player);
+      const npcPose = toWorldPosition(npc);
+
+      player.heading = Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2;
+      npc.heading = Math.atan2(npcPose.tangent.y, npcPose.tangent.x) + Math.PI / 2;
+
+      const camera = {
+        x: playerPose.point.x + playerPose.tangent.x * 55,
+        y: playerPose.point.y + playerPose.tangent.y * 55
+      };
+
+      renderTrack(camera);
+      drawF1Car(npcPose.point, npc.heading, '#ff6b8d', camera);
+      drawF1Car(playerPose.point, player.heading, '#5ad0ff', camera);
+
+      const gap = wrapDistance(player.distance - npc.distance, trackMeta.total);
+      setHud({
+        playerSpeed: Math.round(Math.abs(player.speed)),
+        npcSpeed: Math.round(Math.abs(npc.speed)),
+        gap: Math.round(Math.min(gap, trackMeta.total - gap))
+      });
+
+      rafRef.current = requestAnimationFrame(tick);
     };
 
-    animationRef.current = requestAnimationFrame(tick);
-
+    rafRef.current = requestAnimationFrame(tick);
     return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [constantSpeedMode, trackMeta.total]);
 
   return (
     <section className="game-shell" aria-label="Racer gameplay view">
       <header className="game-topbar">
         <div>
           <h2>Neon Circuit Sprint</h2>
-          <p>Arcade kart prototype — Arrow Keys / WASD to drive, Space to drift boost.</p>
+          <p>Narrow circuit + F1 style cars. NPC follows behind through corners for AI tuning.</p>
         </div>
-        <button type="button" onClick={onExit}>
-          Back to Menu
-        </button>
+        <div className="game-controls">
+          <button type="button" onClick={() => setConstantSpeedMode((prev) => !prev)}>
+            {constantSpeedMode ? 'Disable Constant Speed' : 'Simulate Constant Speed'}
+          </button>
+          <button type="button" onClick={onExit}>
+            Back to Menu
+          </button>
+        </div>
       </header>
 
-      <canvas ref={canvasRef} className="game-canvas" width={1100} height={620} />
+      <canvas ref={canvasRef} className="game-canvas" width={1180} height={660} />
 
       <aside className="hud-panel" aria-live="polite">
         <p>
-          <span>Speed</span>
-          <strong>{hud.speed} km/h</strong>
+          <span>Player Speed</span>
+          <strong>{hud.playerSpeed} km/h</strong>
         </p>
         <p>
-          <span>Boost</span>
-          <strong>{hud.boost}%</strong>
+          <span>NPC Speed</span>
+          <strong>{hud.npcSpeed} km/h</strong>
+        </p>
+        <p>
+          <span>Gap</span>
+          <strong>{hud.gap} m</strong>
         </p>
       </aside>
     </section>
