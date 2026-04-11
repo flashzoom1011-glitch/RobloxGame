@@ -11,6 +11,8 @@ type InputState = {
   left: boolean;
   right: boolean;
   boost: boolean;
+  tiltUp: boolean;
+  tiltDown: boolean;
 };
 
 type EngineCar = {
@@ -25,7 +27,7 @@ const NPC_FOLLOW_GAP = 190;
 const PLAYER_MAX_SPEED = 580;
 const PLAYER_REVERSE_SPEED = -160;
 const NPC_MAX_SPEED = 560;
-const CAMERA_ZOOM = 0.9;
+const BASE_CAMERA_ZOOM = 0.9;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -35,8 +37,12 @@ export default function RacerGame({ onExit }: RacerGameProps) {
   const rafRef = useRef<number>();
   const cameraRef = useRef<{ x: number; y: number; heading: number }>({ x: 0, y: 0, heading: 0 });
   const boostPulseRef = useRef(0);
+  const zoomRef = useRef(1);
+  const tiltRef = useRef(0.58);
+  const targetZoomRef = useRef(1);
+  const targetTiltRef = useRef(0.58);
 
-  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false, boost: false });
+  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false, boost: false, tiltUp: false, tiltDown: false });
   const playerRef = useRef<EngineCar>({ distance: 0, lateralOffset: 0, lateralVelocity: 0, speed: 0, heading: 0 });
   const npcRef = useRef<EngineCar>({
     distance: -NPC_FOLLOW_GAP,
@@ -49,7 +55,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
   const [constantSpeedMode, setConstantSpeedMode] = useState(false);
   const [boostEnergy, setBoostEnergy] = useState(100);
   const boostEnergyRef = useRef(100);
-  const [hud, setHud] = useState({ playerSpeed: 0, npcSpeed: 0, gap: NPC_FOLLOW_GAP, drift: 0 });
+  const [hud, setHud] = useState({ playerSpeed: 0, npcSpeed: 0, gap: NPC_FOLLOW_GAP, drift: 0, zoom: 100, tilt: 58 });
 
   const trackPoints = useMemo(() => getTrackPoints(), []);
   const trackMeta = useMemo(() => buildTrackLengths(trackPoints), [trackPoints]);
@@ -70,11 +76,21 @@ export default function RacerGame({ onExit }: RacerGameProps) {
   useEffect(() => {
     const onDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
+      if (event.shiftKey && key === 'arrowup') {
+        inputRef.current.tiltUp = true;
+        event.preventDefault();
+        return;
+      }
+      if (event.shiftKey && key === 'arrowdown') {
+        inputRef.current.tiltDown = true;
+        event.preventDefault();
+        return;
+      }
       if (key === 'arrowup' || key === 'w') inputRef.current.accelerate = true;
       if (key === 'arrowdown' || key === 's') inputRef.current.brake = true;
       if (key === 'arrowleft' || key === 'a') inputRef.current.left = true;
       if (key === 'arrowright' || key === 'd') inputRef.current.right = true;
-      if (key === 'shift') inputRef.current.boost = true;
+      if (key === 'b') inputRef.current.boost = true;
     };
 
     const onUp = (event: KeyboardEvent) => {
@@ -83,14 +99,26 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       if (key === 'arrowdown' || key === 's') inputRef.current.brake = false;
       if (key === 'arrowleft' || key === 'a') inputRef.current.left = false;
       if (key === 'arrowright' || key === 'd') inputRef.current.right = false;
-      if (key === 'shift') inputRef.current.boost = false;
+      if (key === 'arrowup') inputRef.current.tiltUp = false;
+      if (key === 'arrowdown') inputRef.current.tiltDown = false;
+      if (key === 'b') inputRef.current.boost = false;
     };
 
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const delta = -event.deltaY * 0.0012;
+      targetZoomRef.current = clamp(targetZoomRef.current + delta, 0.55, 2.1);
+    };
+
+    const canvas = canvasRef.current;
+    canvas?.addEventListener('wheel', onWheel, { passive: false });
+
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
+      canvas?.removeEventListener('wheel', onWheel);
     };
   }, []);
 
@@ -110,8 +138,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const rx = dx * cos - dy * sin;
       const ry = dx * sin + dy * cos;
 
-      const sx = canvas.width / 2 + rx * CAMERA_ZOOM;
-      const sy = canvas.height * 0.68 + ry * CAMERA_ZOOM * 0.58;
+      const sx = canvas.width / 2 + rx * BASE_CAMERA_ZOOM * zoomRef.current;
+      const sy = canvas.height * 0.68 + ry * BASE_CAMERA_ZOOM * tiltRef.current;
 
       ctx.save();
       ctx.translate(sx, sy);
@@ -120,7 +148,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
 
       ctx.fillStyle = '#05070d';
       ctx.fillRect(-14, -26, 28, 7);
-      ctx.fillRect(-14, 19, 28, 7);
+      ctx.fillRect(-19, 24, 38, 7);
+      ctx.fillRect(-13, 31, 26, 5);
 
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -143,6 +172,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       ctx.fillRect(9, -31, 9, 14);
       ctx.fillRect(-18, 17, 9, 14);
       ctx.fillRect(9, 17, 9, 14);
+      ctx.fillRect(-6, 34, 12, 5);
 
       ctx.restore();
     };
@@ -154,7 +184,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       ctx.save();
       ctx.translate(canvas.width / 2, canvas.height * 0.68);
       ctx.rotate(-camera.heading);
-      ctx.transform(CAMERA_ZOOM, 0, -0.34 * CAMERA_ZOOM, 0.58 * CAMERA_ZOOM, 0, 0);
+      const dynamicZoom = BASE_CAMERA_ZOOM * zoomRef.current;
+      ctx.transform(dynamicZoom, 0, -0.34 * dynamicZoom, tiltRef.current * dynamicZoom, 0, 0);
       ctx.translate(-camera.x, -camera.y);
 
       ctx.strokeStyle = '#1b2232';
@@ -206,6 +237,12 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       }
 
       const wantsBoost = (inputs.boost || boostPulseRef.current > 0) && boostEnergyRef.current > 0;
+
+      if (inputs.tiltUp) targetTiltRef.current = clamp(targetTiltRef.current + dt * 0.28, 0.46, 0.9);
+      if (inputs.tiltDown) targetTiltRef.current = clamp(targetTiltRef.current - dt * 0.28, 0.46, 0.9);
+
+      zoomRef.current = lerp(zoomRef.current, targetZoomRef.current, clamp(dt * 6.2, 0, 1));
+      tiltRef.current = lerp(tiltRef.current, targetTiltRef.current, clamp(dt * 5.8, 0, 1));
 
       if (wantsBoost) {
         boostEnergyRef.current = Math.max(boostEnergyRef.current - dt * 38, 0);
@@ -304,7 +341,9 @@ export default function RacerGame({ onExit }: RacerGameProps) {
         playerSpeed: Math.round(Math.abs(player.speed)),
         npcSpeed: Math.round(Math.abs(npc.speed)),
         gap: Math.round(Math.min(gap, trackMeta.total - gap)),
-        drift: Math.round(Math.abs(player.lateralVelocity) * 2.3)
+        drift: Math.round(Math.abs(player.lateralVelocity) * 2.3),
+        zoom: Math.round(zoomRef.current * 100),
+        tilt: Math.round(tiltRef.current * 100)
       });
 
       rafRef.current = requestAnimationFrame(tick);
@@ -321,14 +360,14 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       <header className="game-topbar">
         <div>
           <h2>Neon Circuit Sprint</h2>
-          <p>3D-leaning camera, wider road ratio, momentum drift, and nitrous burst boost.</p>
+          <p>3D-leaning camera, wheel zoom, Shift+Up/Down tilt, momentum drift, and nitrous burst boost.</p>
         </div>
         <div className="game-controls">
           <button type="button" onClick={() => setConstantSpeedMode((prev) => !prev)}>
             {constantSpeedMode ? 'Disable Constant Speed' : 'Simulate Constant Speed'}
           </button>
           <button type="button" onClick={() => (boostPulseRef.current = 0.9)}>
-            Nitrous Burst
+Nitrous Burst (B)
           </button>
           <button type="button" onClick={onExit}>
             Back to Menu
@@ -358,6 +397,14 @@ export default function RacerGame({ onExit }: RacerGameProps) {
         <p>
           <span>Nitrous</span>
           <strong>{boostEnergy}%</strong>
+        </p>
+        <p>
+          <span>Zoom</span>
+          <strong>{hud.zoom}%</strong>
+        </p>
+        <p>
+          <span>Tilt</span>
+          <strong>{hud.tilt}%</strong>
         </p>
       </aside>
     </section>
