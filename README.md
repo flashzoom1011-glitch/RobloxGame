@@ -1,0 +1,40 @@
+# Paradox Web Prototype
+
+A starter full-stack project for building a simple Paradox-inspired game menu using:
+
+- **Backend:** ASP.NET Core minimal API (.NET 8)
+- **Frontend:** React + TypeScript + Vite
+
+## Project structure
+
+- `src/backend` - ASP.NET Core API that returns menu metadata.
+- `src/frontend` - React client that renders the menu UI and fetches data from backend.
+
+## Run locally
+
+### 1) Backend
+
+```bash
+cd src/backend
+dotnet restore
+dotnet run --urls http://localhost:5029
+```
+
+### 2) Frontend
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+Then open `http://localhost:5173`.
+
+## Implemented in this first step
+
+- Initial API endpoint: `GET /api/menu`
+- Initial React menu interface with cards:
+  - Enter World
+  - Loadout
+  - Ranked Preview
+- Local fallback UI if backend is offline
