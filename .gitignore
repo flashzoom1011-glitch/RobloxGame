@@ -1,0 +1,12 @@
+# Node
+node_modules/
+dist/
+
+# .NET
+bin/
+obj/
+
+# Misc
+.vscode/
+.DS_Store
+*.log
