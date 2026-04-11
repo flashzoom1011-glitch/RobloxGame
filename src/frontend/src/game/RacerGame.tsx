@@ -9,6 +9,7 @@ type InputState = {
   brake: boolean;
   left: boolean;
   right: boolean;
+  boost: boolean;
 };
 
 type EngineCar = {
@@ -29,12 +30,12 @@ type TrackSample = {
   tangent: Vec2;
 };
 
-const TRACK_WIDTH = 52;
+const TRACK_WIDTH = 86;
 const NPC_FOLLOW_GAP = 190;
 const PLAYER_MAX_SPEED = 580;
 const PLAYER_REVERSE_SPEED = -160;
 const NPC_MAX_SPEED = 560;
-const CAMERA_ZOOM = 0.78;
+const CAMERA_ZOOM = 0.9;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -136,9 +137,10 @@ const wrapDistance = (distance: number, total: number) => {
 export default function RacerGame({ onExit }: RacerGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number>();
-  const cameraRef = useRef<Vec2>({ x: 0, y: 0 });
+  const cameraRef = useRef<{ x: number; y: number; heading: number }>({ x: 0, y: 0, heading: 0 });
+  const boostPulseRef = useRef(0);
 
-  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false });
+  const inputRef = useRef<InputState>({ accelerate: false, brake: false, left: false, right: false, boost: false });
   const playerRef = useRef<EngineCar>({ distance: 0, lateralOffset: 0, lateralVelocity: 0, speed: 0, heading: 0 });
   const npcRef = useRef<EngineCar>({
     distance: -NPC_FOLLOW_GAP,
@@ -149,6 +151,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
   });
 
   const [constantSpeedMode, setConstantSpeedMode] = useState(false);
+  const [boostEnergy, setBoostEnergy] = useState(100);
+  const boostEnergyRef = useRef(100);
   const [hud, setHud] = useState({ playerSpeed: 0, npcSpeed: 0, gap: NPC_FOLLOW_GAP, drift: 0 });
 
   const trackPoints = useMemo(() => smoothClosedTrack(CONTROL_POINTS), []);
@@ -211,6 +215,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       if (key === 'arrowdown' || key === 's') inputRef.current.brake = true;
       if (key === 'arrowleft' || key === 'a') inputRef.current.left = true;
       if (key === 'arrowright' || key === 'd') inputRef.current.right = true;
+      if (key === 'shift') inputRef.current.boost = true;
     };
 
     const onUp = (event: KeyboardEvent) => {
@@ -219,6 +224,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       if (key === 'arrowdown' || key === 's') inputRef.current.brake = false;
       if (key === 'arrowleft' || key === 'a') inputRef.current.left = false;
       if (key === 'arrowright' || key === 'd') inputRef.current.right = false;
+      if (key === 'shift') inputRef.current.boost = false;
     };
 
     window.addEventListener('keydown', onDown);
@@ -237,14 +243,21 @@ export default function RacerGame({ onExit }: RacerGameProps) {
 
     let previous = performance.now();
 
-    const drawF1Car = (position: Vec2, heading: number, color: string, camera: Vec2, scale = 1.65) => {
-      const sx = canvas.width / 2 + (position.x - camera.x) * CAMERA_ZOOM;
-      const sy = canvas.height / 2 + (position.y - camera.y) * CAMERA_ZOOM;
+    const drawF1Car = (position: Vec2, heading: number, color: string, camera: { x: number; y: number; heading: number }, scale = 1.6) => {
+      const dx = position.x - camera.x;
+      const dy = position.y - camera.y;
+      const cos = Math.cos(-camera.heading);
+      const sin = Math.sin(-camera.heading);
+      const rx = dx * cos - dy * sin;
+      const ry = dx * sin + dy * cos;
+
+      const sx = canvas.width / 2 + rx * CAMERA_ZOOM;
+      const sy = canvas.height * 0.68 + ry * CAMERA_ZOOM * 0.58;
 
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.rotate(heading);
-      ctx.scale(scale, scale);
+      ctx.rotate(heading - camera.heading);
+      ctx.scale(scale * 1, scale * 0.78);
 
       ctx.fillStyle = '#05070d';
       ctx.fillRect(-14, -26, 28, 7);
@@ -275,16 +288,18 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       ctx.restore();
     };
 
-    const renderTrack = (camera: Vec2) => {
+    const renderTrack = (camera: { x: number; y: number; heading: number }) => {
       ctx.fillStyle = '#05080f';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      ctx.translate(canvas.width / 2 - camera.x * CAMERA_ZOOM, canvas.height / 2 - camera.y * CAMERA_ZOOM);
-      ctx.scale(CAMERA_ZOOM, CAMERA_ZOOM);
+      ctx.translate(canvas.width / 2, canvas.height * 0.68);
+      ctx.rotate(-camera.heading);
+      ctx.transform(CAMERA_ZOOM, 0, -0.34 * CAMERA_ZOOM, 0.58 * CAMERA_ZOOM, 0, 0);
+      ctx.translate(-camera.x, -camera.y);
 
       ctx.strokeStyle = '#1b2232';
-      ctx.lineWidth = TRACK_WIDTH + 16;
+      ctx.lineWidth = TRACK_WIDTH + 20;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -327,30 +342,46 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const npc = npcRef.current;
       const inputs = inputRef.current;
 
+      if (boostPulseRef.current > 0) {
+        boostPulseRef.current = Math.max(boostPulseRef.current - dt, 0);
+      }
+
+      const wantsBoost = (inputs.boost || boostPulseRef.current > 0) && boostEnergyRef.current > 0;
+
+      if (wantsBoost) {
+        boostEnergyRef.current = Math.max(boostEnergyRef.current - dt * 38, 0);
+      } else {
+        boostEnergyRef.current = Math.min(boostEnergyRef.current + dt * 16, 100);
+      }
+      setBoostEnergy(Math.round(boostEnergyRef.current));
+
       if (constantSpeedMode) {
-        player.speed += (350 - player.speed) * dt * 4.4;
+        const targetSpeed = wantsBoost ? 470 : 355;
+        player.speed += (targetSpeed - player.speed) * dt * 4.4;
         npc.speed += (332 - npc.speed) * dt * 4;
       } else {
         const accelInput = inputs.accelerate ? 1 : 0;
         const brakeInput = inputs.brake ? 1 : 0;
 
-        const accelForce = accelInput * 400;
+        const boostAccel = wantsBoost ? 440 : 0;
+        const accelForce = accelInput * (400 + boostAccel);
         const brakeForce = brakeInput * 470;
         const aeroDrag = 0.0019 * player.speed * Math.abs(player.speed);
         const rollingDrag = 0.9 * player.speed;
 
         player.speed += (accelForce - brakeForce - aeroDrag - rollingDrag) * dt;
-        player.speed = clamp(player.speed, PLAYER_REVERSE_SPEED, PLAYER_MAX_SPEED);
+        const dynamicTopSpeed = wantsBoost ? PLAYER_MAX_SPEED + 130 : PLAYER_MAX_SPEED;
+        player.speed = clamp(player.speed, PLAYER_REVERSE_SPEED, dynamicTopSpeed);
       }
 
       const steerInput = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
-      const speedRatio = clamp(Math.abs(player.speed) / PLAYER_MAX_SPEED, 0, 1);
-      const momentumFactor = 1 - speedRatio * 0.42;
+      const speedRatio = clamp(Math.abs(player.speed) / (PLAYER_MAX_SPEED + 130), 0, 1);
+      const momentumFactor = 1 - speedRatio * 0.44;
       const steerAuthority = 220 * momentumFactor;
 
       player.lateralVelocity += steerInput * steerAuthority * dt;
-      player.lateralVelocity += -player.lateralOffset * 0.28 * dt;
-      player.lateralVelocity *= Math.exp(-dt * (3.8 - speedRatio * 1.5));
+      player.lateralVelocity += -player.lateralOffset * 0.25 * dt;
+      player.lateralVelocity *= Math.exp(-dt * (3.7 - speedRatio * 1.35));
 
       player.lateralOffset += player.lateralVelocity * dt;
 
@@ -358,12 +389,12 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const railOverflow = Math.abs(player.lateralOffset) - railLimit;
       if (railOverflow > 0) {
         const railDirection = Math.sign(player.lateralOffset);
-        player.lateralOffset -= railDirection * railOverflow * 0.5;
-        player.lateralVelocity -= railDirection * railOverflow * 24;
-        player.speed *= 1 - clamp(railOverflow / 80, 0.03, 0.19);
+        player.lateralOffset -= railDirection * railOverflow * 0.42;
+        player.lateralVelocity -= railDirection * railOverflow * 18;
+        player.speed *= 1 - clamp(railOverflow / 95, 0.02, 0.12);
       }
 
-      const slipPenalty = clamp(Math.abs(player.lateralVelocity) * 0.0014, 0, 0.35);
+      const slipPenalty = clamp(Math.abs(player.lateralVelocity) * 0.00125, 0, 0.31);
       player.distance = wrapDistance(player.distance + player.speed * (1 - slipPenalty) * dt, trackMeta.total);
 
       const desiredNpcDistance = wrapDistance(player.distance - NPC_FOLLOW_GAP, trackMeta.total);
@@ -392,27 +423,29 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const playerPose = toWorldPosition(player);
       const npcPose = toWorldPosition(npc);
 
-      player.heading = Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2 + player.lateralVelocity * 0.0023;
+      player.heading = Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2 + player.lateralVelocity * 0.0022;
       npc.heading = Math.atan2(npcPose.tangent.y, npcPose.tangent.x) + Math.PI / 2 + npc.lateralVelocity * 0.0014;
 
       const targetCamera = {
-        x: playerPose.point.x + playerPose.tangent.x * 72,
-        y: playerPose.point.y + playerPose.tangent.y * 72
+        x: playerPose.point.x + playerPose.tangent.x * 84,
+        y: playerPose.point.y + playerPose.tangent.y * 84,
+        heading: Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2
       };
 
-      cameraRef.current.x = lerp(cameraRef.current.x, targetCamera.x, clamp(dt * 4.8, 0, 1));
-      cameraRef.current.y = lerp(cameraRef.current.y, targetCamera.y, clamp(dt * 4.8, 0, 1));
+      cameraRef.current.x = lerp(cameraRef.current.x, targetCamera.x, clamp(dt * 4.6, 0, 1));
+      cameraRef.current.y = lerp(cameraRef.current.y, targetCamera.y, clamp(dt * 4.6, 0, 1));
+      cameraRef.current.heading = lerp(cameraRef.current.heading, targetCamera.heading, clamp(dt * 3.6, 0, 1));
 
       renderTrack(cameraRef.current);
       drawF1Car(npcPose.point, npc.heading, '#ff6f96', cameraRef.current, 1.56);
-      drawF1Car(playerPose.point, player.heading, '#63d8ff', cameraRef.current, 1.72);
+      drawF1Car(playerPose.point, player.heading, '#63d8ff', cameraRef.current, 1.74);
 
       const gap = wrapDistance(player.distance - npc.distance, trackMeta.total);
       setHud({
         playerSpeed: Math.round(Math.abs(player.speed)),
         npcSpeed: Math.round(Math.abs(npc.speed)),
         gap: Math.round(Math.min(gap, trackMeta.total - gap)),
-        drift: Math.round(Math.abs(player.lateralVelocity) * 2.4)
+        drift: Math.round(Math.abs(player.lateralVelocity) * 2.3)
       });
 
       rafRef.current = requestAnimationFrame(tick);
@@ -429,11 +462,14 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       <header className="game-topbar">
         <div>
           <h2>Neon Circuit Sprint</h2>
-          <p>Smoothed circuit, momentum + drift handling, and follow-only NPC tuning mode.</p>
+          <p>3D-leaning camera, wider road ratio, momentum drift, and nitrous burst boost.</p>
         </div>
         <div className="game-controls">
           <button type="button" onClick={() => setConstantSpeedMode((prev) => !prev)}>
             {constantSpeedMode ? 'Disable Constant Speed' : 'Simulate Constant Speed'}
+          </button>
+          <button type="button" onClick={() => (boostPulseRef.current = 0.9)}>
+            Nitrous Burst
           </button>
           <button type="button" onClick={onExit}>
             Back to Menu
@@ -459,6 +495,10 @@ export default function RacerGame({ onExit }: RacerGameProps) {
         <p>
           <span>Drift Load</span>
           <strong>{hud.drift}%</strong>
+        </p>
+        <p>
+          <span>Nitrous</span>
+          <strong>{boostEnergy}%</strong>
         </p>
       </aside>
     </section>

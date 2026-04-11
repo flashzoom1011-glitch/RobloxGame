@@ -64,7 +64,8 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
 ## Gameplay prototype
 
 - Click **Play** on the menu to launch a browser-based racing mini-sim.
-- Controls: **WASD** or **Arrow keys** to accelerate/brake/steer your F1-style car with momentum + drift response.
+- Controls: **WASD** or **Arrow keys** to accelerate/brake/steer your F1-style car with momentum + drift response. Hold **Shift** or press **Nitrous Burst** for temporary speed boost.
 - Use **Simulate Constant Speed** to make both cars loop the track at stable speeds for AI corner-follow testing.
 - The NPC follow logic intentionally trails behind; overtaking logic is scaffolded in code and commented out for troubleshooting.
+- Racer view now uses a 3D-leaning camera transform and wider road ratio for clearer cornering/tire movement visibility.
 - Click **Back to Menu** to return to the main interface.
