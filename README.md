@@ -46,3 +46,10 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
   - Loadout
   - Ranked Preview
 - Local fallback UI if backend is offline
+
+
+## Common issues
+
+- Swagger is served by the backend on **http://localhost:5029/swagger** (not port 5173).
+- Do not open `index.html` directly in a browser for the React app. Start Vite with `npm run dev` and open **http://localhost:5173**.
+- `http://localhost:5173/swagger` will fail because Swagger belongs to the backend, not the frontend dev server.

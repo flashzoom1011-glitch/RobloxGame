@@ -15,14 +15,18 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
+app.UseSwagger();
+app.UseSwaggerUI();
 
-app.UseHttpsRedirection();
 app.UseCors("Frontend");
+
+app.MapGet("/", () => Results.Ok(new
+{
+    message = "Paradox backend is running",
+    swagger = "/swagger",
+    health = "/api/health",
+    menu = "/api/menu"
+}));
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
