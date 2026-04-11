@@ -59,3 +59,10 @@ This project uses Swashbuckle for OpenAPI/Swagger UI in development.
 
 - Backend currently targets **.NET 10** (`net10.0`).
 - If your machine only has .NET 8 runtime installed, running this project will fail even if restore succeeds.
+
+
+## Gameplay prototype
+
+- Click **Play** on the menu to launch a browser-based kart mini-game.
+- Controls: **WASD** or **Arrow keys** to drive, **Space** to drift and charge boost.
+- Click **Back to Menu** to return to the main interface.
