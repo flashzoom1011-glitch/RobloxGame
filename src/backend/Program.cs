@@ -60,7 +60,6 @@ app.MapGet("/api/menu", () =>
     };
 
     return Results.Ok(menu);
-})
-.WithOpenApi();
+});
 
 app.Run();
