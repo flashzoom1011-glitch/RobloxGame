@@ -23,6 +23,12 @@ type EngineCar = {
   heading: number;
 };
 
+type CarRenderDynamics = {
+  steer: number;
+  speedRatio: number;
+  brake: number;
+};
+
 const NPC_FOLLOW_GAP = 190;
 const PLAYER_MAX_SPEED = 580;
 const PLAYER_REVERSE_SPEED = -160;
@@ -130,7 +136,14 @@ export default function RacerGame({ onExit }: RacerGameProps) {
 
     let previous = performance.now();
 
-    const drawF1Car = (position: Vec2, heading: number, color: string, camera: { x: number; y: number; heading: number }, scale = 1.6) => {
+    const drawF1Car = (
+      position: Vec2,
+      heading: number,
+      color: string,
+      camera: { x: number; y: number; heading: number },
+      dynamics: CarRenderDynamics,
+      scale = 1.6
+    ) => {
       const dx = position.x - camera.x;
       const dy = position.y - camera.y;
       const cos = Math.cos(-camera.heading);
@@ -142,37 +155,56 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const sy = canvas.height * 0.68 + ry * BASE_CAMERA_ZOOM * tiltRef.current;
 
       ctx.save();
-      ctx.translate(sx, sy);
+      const lateralLoadShift = dynamics.steer * Math.min(2.2, 1.2 + dynamics.speedRatio);
+      const pitchVisual = (dynamics.brake * 1.2 - dynamics.speedRatio * 0.35) * 0.8;
+      ctx.translate(sx + lateralLoadShift, sy + pitchVisual);
       ctx.rotate(heading - camera.heading);
-      ctx.scale(scale * 1, scale * 0.78);
+      ctx.scale(scale * 1, scale * (0.76 + dynamics.speedRatio * 0.03));
 
-      ctx.fillStyle = '#05070d';
-      ctx.fillRect(-14, -26, 28, 7);
-      ctx.fillRect(-19, 24, 38, 7);
-      ctx.fillRect(-13, 31, 26, 5);
+      ctx.fillStyle = '#060913';
+      ctx.fillRect(-24, -34, 48, 6); // front wing plane
+      ctx.fillRect(-21, 27, 42, 7); // rear wing plane
+      ctx.fillRect(-14, 33, 28, 4); // diffuser hint
 
       ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(0, -44);
-      ctx.lineTo(9, -20);
-      ctx.lineTo(10, 24);
-      ctx.lineTo(0, 42);
-      ctx.lineTo(-10, 24);
-      ctx.lineTo(-9, -20);
+      ctx.beginPath(); // nose cone
+      ctx.moveTo(0, -49);
+      ctx.lineTo(5.2, -24);
+      ctx.lineTo(-5.2, -24);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#d8ecff';
-      ctx.beginPath();
-      ctx.ellipse(0, -8, 5.2, 8.2, 0, 0, Math.PI * 2);
+      ctx.beginPath(); // central slim body with wider rear aero section
+      ctx.moveTo(0, -30);
+      ctx.lineTo(8.4, -14);
+      ctx.lineTo(10.8, 8);
+      ctx.lineTo(12, 21);
+      ctx.lineTo(8, 38);
+      ctx.lineTo(-8, 38);
+      ctx.lineTo(-12, 21);
+      ctx.lineTo(-10.8, 8);
+      ctx.lineTo(-8.4, -14);
+      ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#0f1422';
-      ctx.fillRect(-18, -31, 9, 14);
-      ctx.fillRect(9, -31, 9, 14);
-      ctx.fillRect(-18, 17, 9, 14);
-      ctx.fillRect(9, 17, 9, 14);
-      ctx.fillRect(-6, 34, 12, 5);
+      ctx.fillStyle = '#0d1836';
+      ctx.beginPath(); // sidepod suggestions
+      ctx.ellipse(-10.5, 4, 3.8, 10, -0.12, 0, Math.PI * 2);
+      ctx.ellipse(10.5, 4, 3.8, 10, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#d8ecff';
+      ctx.beginPath(); // cockpit / driver cell hint
+      ctx.ellipse(0, -6, 4.8, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#0b1020'; // exposed open wheels
+      ctx.beginPath();
+      ctx.roundRect(-22, -31, 9, 14, 2.5);
+      ctx.roundRect(13, -31, 9, 14, 2.5);
+      ctx.roundRect(-23, 17, 10, 15, 2.5);
+      ctx.roundRect(13, 17, 10, 15, 2.5);
+      ctx.fill();
 
       ctx.restore();
     };
@@ -231,6 +263,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const player = playerRef.current;
       const npc = npcRef.current;
       const inputs = inputRef.current;
+      const brakeInput = inputs.brake ? 1 : 0;
 
       if (boostPulseRef.current > 0) {
         boostPulseRef.current = Math.max(boostPulseRef.current - dt, 0);
@@ -257,13 +290,12 @@ export default function RacerGame({ onExit }: RacerGameProps) {
         npc.speed += (332 - npc.speed) * dt * 4;
       } else {
         const accelInput = inputs.accelerate ? 1 : 0;
-        const brakeInput = inputs.brake ? 1 : 0;
 
         const boostAccel = wantsBoost ? 440 : 0;
         const accelForce = accelInput * (400 + boostAccel);
-        const brakeForce = brakeInput * 470;
+        const brakeForce = brakeInput * 520;
         const aeroDrag = 0.0019 * player.speed * Math.abs(player.speed);
-        const rollingDrag = 0.9 * player.speed;
+        const rollingDrag = 1.15 * player.speed;
 
         player.speed += (accelForce - brakeForce - aeroDrag - rollingDrag) * dt;
         const dynamicTopSpeed = wantsBoost ? PLAYER_MAX_SPEED + 130 : PLAYER_MAX_SPEED;
@@ -272,12 +304,15 @@ export default function RacerGame({ onExit }: RacerGameProps) {
 
       const steerInput = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
       const speedRatio = clamp(Math.abs(player.speed) / (PLAYER_MAX_SPEED + 130), 0, 1);
-      const momentumFactor = 1 - speedRatio * 0.44;
-      const steerAuthority = 220 * momentumFactor;
+      const steerAuthority = lerp(305, 214, speedRatio);
+      const centeringForce = lerp(0.52, 0.84, speedRatio);
+      const gripDamping = lerp(8.2, 10.8, speedRatio);
+      const rearRotationPulse = steerInput * brakeInput * 12;
 
-      player.lateralVelocity += steerInput * steerAuthority * dt;
-      player.lateralVelocity += -player.lateralOffset * 0.25 * dt;
-      player.lateralVelocity *= Math.exp(-dt * (3.7 - speedRatio * 1.35));
+      player.lateralVelocity += (steerInput * steerAuthority + rearRotationPulse) * dt;
+      player.lateralVelocity += -player.lateralOffset * centeringForce * dt;
+      player.lateralVelocity *= Math.exp(-dt * gripDamping);
+      player.lateralVelocity = clamp(player.lateralVelocity, -96, 96);
 
       player.lateralOffset += player.lateralVelocity * dt;
 
@@ -290,7 +325,7 @@ export default function RacerGame({ onExit }: RacerGameProps) {
         player.speed *= 1 - clamp(railOverflow / 95, 0.02, 0.12);
       }
 
-      const slipPenalty = clamp(Math.abs(player.lateralVelocity) * 0.00125, 0, 0.31);
+      const slipPenalty = clamp(Math.abs(player.lateralVelocity) * 0.00072, 0, 0.18);
       player.distance = wrapDistance(player.distance + player.speed * (1 - slipPenalty) * dt, trackMeta.total);
 
       const desiredNpcDistance = wrapDistance(player.distance - NPC_FOLLOW_GAP, trackMeta.total);
@@ -319,7 +354,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       const playerPose = toWorldPosition(player);
       const npcPose = toWorldPosition(npc);
 
-      player.heading = Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2 + player.lateralVelocity * 0.0022;
+      const targetPlayerHeading = Math.atan2(playerPose.tangent.y, playerPose.tangent.x) + Math.PI / 2 + player.lateralVelocity * 0.0012;
+      player.heading = lerp(player.heading, targetPlayerHeading, clamp(dt * 13, 0, 1));
       npc.heading = Math.atan2(npcPose.tangent.y, npcPose.tangent.x) + Math.PI / 2 + npc.lateralVelocity * 0.0014;
 
       const targetCamera = {
@@ -333,8 +369,8 @@ export default function RacerGame({ onExit }: RacerGameProps) {
       cameraRef.current.heading = lerp(cameraRef.current.heading, targetCamera.heading, clamp(dt * 3.6, 0, 1));
 
       renderTrack(cameraRef.current);
-      drawF1Car(npcPose.point, npc.heading, '#ff6f96', cameraRef.current, 1.56);
-      drawF1Car(playerPose.point, player.heading, '#63d8ff', cameraRef.current, 1.74);
+      drawF1Car(npcPose.point, npc.heading, '#ff6f96', cameraRef.current, { steer: npc.lateralVelocity * 0.02, speedRatio: 0.7, brake: 0 }, 1.56);
+      drawF1Car(playerPose.point, player.heading, '#63d8ff', cameraRef.current, { steer: steerInput, speedRatio, brake: brakeInput }, 1.74);
 
       const gap = wrapDistance(player.distance - npc.distance, trackMeta.total);
       setHud({
