@@ -9,7 +9,7 @@ export type TrackSample = {
 };
 
 export const TRACK_WORLD_SCALE = 20;
-export const TRACK_WIDTH = 86;
+export const TRACK_WIDTH = 1000;
 
 const BASE_CONTROL_POINTS: Vec2[] = [
   { x: -610, y: -515 },
